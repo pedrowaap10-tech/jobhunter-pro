@@ -1,0 +1,100 @@
+version: "3.9"
+
+services:
+  # ── PostgreSQL 15 + pgvector ──────────────────────────────────────────────
+  db:
+    image: pgvector/pgvector:pg15
+    container_name: jobhunter_db
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-jobhunter}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-jobhunter123}
+      POSTGRES_DB: ${POSTGRES_DB:-jobhunter}
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    ports:
+      - "5432:5432"
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-jobhunter} -d ${POSTGRES_DB:-jobhunter}"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  # ── FastAPI Backend ───────────────────────────────────────────────────────
+  api:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: jobhunter_api
+    restart: unless-stopped
+    command: uvicorn api.main:app --host 0.0.0.0 --port 8000 --reload
+    environment:
+      DATABASE_URL: postgresql+asyncpg://${POSTGRES_USER:-jobhunter}:${POSTGRES_PASSWORD:-jobhunter123}@db:5432/${POSTGRES_DB:-jobhunter}
+      DATABASE_URL_SYNC: postgresql+psycopg2://${POSTGRES_USER:-jobhunter}:${POSTGRES_PASSWORD:-jobhunter123}@db:5432/${POSTGRES_DB:-jobhunter}
+    env_file:
+      - .env
+    volumes:
+      - .:/app
+      - screenshots:/app/screenshots
+      - pdfs:/app/pdfs
+      - sessions:/app/sessions
+    ports:
+      - "8000:8000"
+    depends_on:
+      db:
+        condition: service_healthy
+
+  # ── Scheduler (background worker) ─────────────────────────────────────────
+  scheduler:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: jobhunter_scheduler
+    restart: unless-stopped
+    command: python -m scheduler.main
+    environment:
+      DATABASE_URL: postgresql+asyncpg://${POSTGRES_USER:-jobhunter}:${POSTGRES_PASSWORD:-jobhunter123}@db:5432/${POSTGRES_DB:-jobhunter}
+      DATABASE_URL_SYNC: postgresql+psycopg2://${POSTGRES_USER:-jobhunter}:${POSTGRES_PASSWORD:-jobhunter123}@db:5432/${POSTGRES_DB:-jobhunter}
+    env_file:
+      - .env
+    volumes:
+      - .:/app
+      - screenshots:/app/screenshots
+      - pdfs:/app/pdfs
+      - sessions:/app/sessions
+    depends_on:
+      db:
+        condition: service_healthy
+    # Playwright needs these to run headless Chromium inside Docker
+    cap_add:
+      - SYS_ADMIN
+    security_opt:
+      - seccomp=unconfined
+
+  # ── Streamlit Dashboard ───────────────────────────────────────────────────
+  dashboard:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: jobhunter_dashboard
+    restart: unless-stopped
+    command: streamlit run dashboard/app.py --server.port 8501 --server.address 0.0.0.0 --server.headless true
+    environment:
+      DATABASE_URL: postgresql+asyncpg://${POSTGRES_USER:-jobhunter}:${POSTGRES_PASSWORD:-jobhunter123}@db:5432/${POSTGRES_DB:-jobhunter}
+      DATABASE_URL_SYNC: postgresql+psycopg2://${POSTGRES_USER:-jobhunter}:${POSTGRES_PASSWORD:-jobhunter123}@db:5432/${POSTGRES_DB:-jobhunter}
+      API_BASE_URL: http://api:8000
+    env_file:
+      - .env
+    volumes:
+      - .:/app
+      - screenshots:/app/screenshots
+    ports:
+      - "8501:8501"
+    depends_on:
+      - api
+
+volumes:
+  pgdata:
+  screenshots:
+  pdfs:
+  sessions:

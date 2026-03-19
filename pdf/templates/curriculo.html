@@ -1,0 +1,135 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="UTF-8">
+<style>
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+  body { font-family: 'Helvetica Neue', Arial, sans-serif; font-size: 10pt; color: #1a1a2e; }
+
+  .header { background: #1e40af; color: white; padding: 28px 32px; }
+  .header h1 { font-size: 22pt; font-weight: 700; letter-spacing: 0.5px; }
+  .header .subtitle { font-size: 11pt; margin-top: 4px; opacity: 0.9; }
+  .contact-bar { background: #1e3a8a; color: #bfdbfe; padding: 8px 32px; font-size: 8.5pt; display: flex; gap: 24px; flex-wrap: wrap; }
+  .contact-bar span { display: inline-flex; align-items: center; gap: 4px; }
+
+  .content { padding: 20px 32px; }
+
+  .section { margin-bottom: 18px; }
+  .section-title {
+    font-size: 10.5pt; font-weight: 700; text-transform: uppercase;
+    color: #1e40af; border-bottom: 2px solid #dbeafe;
+    padding-bottom: 4px; margin-bottom: 10px; letter-spacing: 1px;
+  }
+
+  .summary { font-size: 9.5pt; line-height: 1.6; color: #374151; }
+
+  .skills-grid { display: flex; flex-wrap: wrap; gap: 6px; }
+  .skill-tag {
+    background: #dbeafe; color: #1e40af; padding: 3px 10px;
+    border-radius: 12px; font-size: 8.5pt; font-weight: 600;
+  }
+
+  .exp-item, .edu-item { margin-bottom: 12px; }
+  .exp-header { display: flex; justify-content: space-between; align-items: baseline; }
+  .exp-title { font-weight: 700; font-size: 10pt; color: #111827; }
+  .exp-company { font-size: 9.5pt; color: #2563eb; font-weight: 600; }
+  .exp-period { font-size: 8.5pt; color: #6b7280; }
+  .exp-desc { font-size: 9pt; color: #4b5563; margin-top: 4px; line-height: 1.5; }
+
+  .project-item { margin-bottom: 10px; padding-left: 12px; border-left: 3px solid #3b82f6; }
+  .project-name { font-weight: 700; font-size: 9.5pt; color: #111827; }
+  .project-desc { font-size: 9pt; color: #4b5563; margin-top: 2px; }
+  .project-tech { font-size: 8pt; color: #2563eb; margin-top: 3px; }
+
+  .two-col { display: grid; grid-template-columns: 1fr 1fr; gap: 20px; }
+
+  .footer {
+    background: #f8fafc; border-top: 1px solid #e2e8f0;
+    padding: 10px 32px; text-align: center;
+    font-size: 8pt; color: #94a3b8;
+  }
+</style>
+</head>
+<body>
+
+<div class="header">
+  <h1>{{ candidato.nome }}</h1>
+  <div class="subtitle">Desenvolvedor Python | Análise de Dados | ML Engineer</div>
+</div>
+
+<div class="contact-bar">
+  <span>📧 {{ candidato.email }}</span>
+  <span>📱 {{ candidato.telefone }}</span>
+  <span>📍 {{ candidato.cidade }} — {{ candidato.estado }}</span>
+  <span>💼 linkedin.com/in/pedro-ramalho-45a59a395</span>
+  <span>🐙 github.com/pedrowaap10</span>
+</div>
+
+<div class="content">
+
+  <div class="section">
+    <div class="section-title">Resumo Profissional</div>
+    <div class="summary">{{ candidato.resumo }}</div>
+  </div>
+
+  <div class="section">
+    <div class="section-title">Habilidades Técnicas</div>
+    <div class="skills-grid">
+      {% for skill in candidato.habilidades %}
+        <span class="skill-tag">{{ skill }}</span>
+      {% endfor %}
+    </div>
+  </div>
+
+  <div class="two-col">
+    <div>
+      <div class="section">
+        <div class="section-title">Experiência</div>
+        {% for exp in candidato.experiencia %}
+        <div class="exp-item">
+          <div class="exp-header">
+            <div>
+              <div class="exp-title">{{ exp.cargo }}</div>
+              <div class="exp-company">{{ exp.empresa }}</div>
+            </div>
+            <div class="exp-period">{{ exp.periodo }}</div>
+          </div>
+          <div class="exp-desc">{{ exp.descricao }}</div>
+        </div>
+        {% endfor %}
+      </div>
+
+      <div class="section">
+        <div class="section-title">Formação Acadêmica</div>
+        {% for edu in candidato.formacao %}
+        <div class="edu-item">
+          <div class="exp-title">{{ edu.curso }}</div>
+          <div class="exp-company">{{ edu.instituicao }}</div>
+          <div class="exp-period">{{ edu.ano }}</div>
+        </div>
+        {% endfor %}
+      </div>
+    </div>
+
+    <div>
+      <div class="section">
+        <div class="section-title">Projetos em Destaque</div>
+        {% for proj in candidato.projetos %}
+        <div class="project-item">
+          <div class="project-name">{{ proj.nome }}</div>
+          <div class="project-desc">{{ proj.descricao }}</div>
+          <div class="project-tech">🔧 {{ proj.tecnologias | join(', ') }}</div>
+        </div>
+        {% endfor %}
+      </div>
+    </div>
+  </div>
+
+</div>
+
+<div class="footer">
+  {{ candidato.nome }} • {{ candidato.email }} • {{ candidato.telefone }} • {{ candidato.cidade }}/{{ candidato.estado }}
+</div>
+
+</body>
+</html>
