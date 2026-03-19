@@ -18,16 +18,8 @@ from playwright.async_api import TimeoutError as PlaywrightTimeoutError
 from agents.base_agent import BaseAgent
 
 # ---------------------------------------------------------------------------
-# Credentials (from environment)
-# ---------------------------------------------------------------------------
-LINKEDIN_EMAIL = os.getenv("LINKEDIN_EMAIL", "")
-LINKEDIN_PASSWORD = os.getenv("LINKEDIN_PASSWORD", "")
-
-# ---------------------------------------------------------------------------
 # Selectors
 # ---------------------------------------------------------------------------
-SEL_EMAIL_INPUT = 'input[autocomplete="username"]'
-SEL_PASSWORD_INPUT = 'input[autocomplete="current-password"]'
 SEL_SIGNIN_BTN = 'button[type="submit"]'
 SEL_EASY_APPLY_BTN = 'button.jobs-apply-button, button[aria-label*="Easy Apply"], button[aria-label*="Candidatura simplificada"]'
 SEL_NEXT_BTN = 'button[aria-label="Continue to next step"], button[aria-label="Continuar para a próxima etapa"]'
@@ -48,15 +40,15 @@ class LinkedInAgent(BaseAgent):
 
     async def login(self, **kwargs) -> None:
         """
-        Log in to LinkedIn.
+        Log in to LinkedIn via Google OAuth.
 
-        Uses saved session if available; falls back to email/password.
-        Saves session after successful login.
+        Uses saved session if available; otherwise clicks 'Sign in with Google'
+        and handles the Google login flow.
         """
         if not self.page:
             await self.iniciar_browser()
 
-        # Check if already logged in
+        # Check if already logged in via saved session
         await self.page.goto("https://www.linkedin.com/feed/", wait_until="domcontentloaded", timeout=30_000)
         await asyncio.sleep(2)
 
@@ -64,28 +56,51 @@ class LinkedInAgent(BaseAgent):
             self.logger.info("Sessão LinkedIn já ativa.")
             return
 
-        if not LINKEDIN_EMAIL or not LINKEDIN_PASSWORD:
-            raise ValueError("LINKEDIN_EMAIL e LINKEDIN_PASSWORD devem estar no .env")
-
-        self.logger.info("Fazendo login no LinkedIn…")
+        self.logger.info("Iniciando login LinkedIn via Google…")
         await self.page.goto("https://www.linkedin.com/login", wait_until="domcontentloaded", timeout=30_000)
-        await self.delay_aleatorio(1.0, 2.5)
+        await self._delay_humano(1.0, 2.5)
 
-        await self._digitar_humano(self.page, SEL_EMAIL_INPUT, LINKEDIN_EMAIL)
-        await self.delay_aleatorio(0.5, 1.5)
-        await self._digitar_humano(self.page, SEL_PASSWORD_INPUT, LINKEDIN_PASSWORD)
-        await self.delay_aleatorio(0.5, 1.0)
+        # Click "Sign in with Google"
+        google_clicked = await self._clicar_botao_google(self.page)
+        if not google_clicked:
+            # Fallback: try direct Google OAuth URL
+            await self.page.goto(
+                "https://www.linkedin.com/uas/login?session_redirect=https%3A%2F%2Fwww.linkedin.com%2Ffeed%2F",
+                wait_until="domcontentloaded", timeout=30_000,
+            )
+            google_clicked = await self._clicar_botao_google(self.page)
 
-        await self.page.click(SEL_SIGNIN_BTN)
-        await self.page.wait_for_load_state("domcontentloaded", timeout=30_000)
-        await asyncio.sleep(3)
+        if not google_clicked:
+            self.logger.error("Não foi possível encontrar botão Google no LinkedIn.")
+            return
+
+        # Wait for Google popup or redirect
+        await asyncio.sleep(2)
+
+        # Handle Google login in popup or same tab
+        google_page = self.page
+        if len(self.context.pages) > 1:
+            google_page = self.context.pages[-1]
+            await google_page.bring_to_front()
+
+        ok = await self._login_google(google_page)
+        if not ok:
+            self.logger.error("Login Google falhou para LinkedIn.")
+            return
+
+        # Wait for redirect back to LinkedIn
+        await asyncio.sleep(4)
+        if len(self.context.pages) > 1:
+            await self.page.bring_to_front()
+
+        await self.page.wait_for_load_state("domcontentloaded", timeout=20_000)
 
         if await self.detect_captcha(self.page):
             self.logger.warning("CAPTCHA detectado durante login LinkedIn.")
             return
 
         if "feed" in self.page.url or "mynetwork" in self.page.url or "jobs" in self.page.url:
-            self.logger.info("Login LinkedIn bem-sucedido.")
+            self.logger.info("Login LinkedIn via Google bem-sucedido.")
             await self.save_session()
         else:
             self.logger.error("Login LinkedIn falhou. URL atual: %s", self.page.url)

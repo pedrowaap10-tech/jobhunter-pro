@@ -12,10 +12,6 @@ from playwright.async_api import TimeoutError as PlaywrightTimeoutError
 
 from agents.base_agent import BaseAgent
 
-CATHO_EMAIL = os.getenv("CATHO_EMAIL", "")
-CATHO_PASSWORD = os.getenv("CATHO_PASSWORD", "")
-
-
 class CathoAgent(BaseAgent):
     """Catho candidatura automation agent."""
 
@@ -23,39 +19,52 @@ class CathoAgent(BaseAgent):
     PLATAFORMA = "catho"
 
     async def login(self, **kwargs) -> None:
+        """Log in to Catho via Google OAuth."""
         if not self.page:
             await self.iniciar_browser()
 
-        if not CATHO_EMAIL or not CATHO_PASSWORD:
-            raise ValueError("CATHO_EMAIL e CATHO_PASSWORD devem estar no .env")
-
-        self.logger.info("Fazendo login Catho…")
+        self.logger.info("Iniciando login Catho via Google…")
         await self.page.goto(
             "https://login.catho.com.br/login",
             wait_until="domcontentloaded",
             timeout=30_000,
         )
-        await self.delay_aleatorio(1.5, 3.0)
+        await self._delay_humano(1.5, 3.0)
 
-        try:
-            await self.page.wait_for_selector('input[type="email"], input[name="email"]', timeout=10_000)
-            await self._digitar_humano(self.page, 'input[type="email"], input[name="email"]', CATHO_EMAIL)
-            await self.delay_aleatorio(0.5, 1.0)
-            await self._digitar_humano(self.page, 'input[type="password"]', CATHO_PASSWORD)
-            await self.delay_aleatorio(0.3, 0.8)
-            await self.page.click('button[type="submit"]')
-            await self.page.wait_for_load_state("domcontentloaded", timeout=20_000)
-            await asyncio.sleep(2)
-        except Exception as exc:
-            self.logger.error("Erro no login Catho: %s", exc)
+        # Check if already logged in
+        if "catho.com.br" in self.page.url and "login" not in self.page.url:
+            self.logger.info("Sessão Catho já ativa.")
             return
+
+        google_clicked = await self._clicar_botao_google(self.page)
+        if not google_clicked:
+            self.logger.error("Botão Google não encontrado no Catho.")
+            return
+
+        await asyncio.sleep(2)
+
+        google_page = self.page
+        if len(self.context.pages) > 1:
+            google_page = self.context.pages[-1]
+            await google_page.bring_to_front()
+
+        ok = await self._login_google(google_page)
+        if not ok:
+            self.logger.error("Login Google falhou para Catho.")
+            return
+
+        await asyncio.sleep(4)
+        if len(self.context.pages) > 1:
+            await self.page.bring_to_front()
+
+        await self.page.wait_for_load_state("domcontentloaded", timeout=20_000)
 
         if await self.detect_captcha(self.page):
             self.logger.warning("CAPTCHA detectado no login Catho.")
             return
 
         await self.save_session()
-        self.logger.info("Login Catho concluído. URL: %s", self.page.url)
+        self.logger.info("Login Catho via Google concluído. URL: %s", self.page.url)
 
     async def candidatar(self, vaga: Dict, curriculo_pdf: str) -> Dict:
         if not self.can_apply():

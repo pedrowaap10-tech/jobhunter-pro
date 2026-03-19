@@ -12,10 +12,6 @@ from playwright.async_api import TimeoutError as PlaywrightTimeoutError
 
 from agents.base_agent import BaseAgent
 
-INDEED_EMAIL = os.getenv("INDEED_EMAIL", "")
-INDEED_PASSWORD = os.getenv("INDEED_PASSWORD", "")
-
-
 class IndeedAgent(BaseAgent):
     """Indeed Brasil candidatura automation agent."""
 
@@ -23,40 +19,47 @@ class IndeedAgent(BaseAgent):
     PLATAFORMA = "indeed"
 
     async def login(self, **kwargs) -> None:
+        """Log in to Indeed via Google OAuth."""
         if not self.page:
             await self.iniciar_browser()
 
-        if not INDEED_EMAIL or not INDEED_PASSWORD:
-            raise ValueError("INDEED_EMAIL e INDEED_PASSWORD devem estar no .env")
-
-        self.logger.info("Fazendo login Indeed…")
+        self.logger.info("Iniciando login Indeed via Google…")
         await self.page.goto(
             "https://secure.indeed.com/account/login",
             wait_until="domcontentloaded",
             timeout=30_000,
         )
-        await self.delay_aleatorio(1.5, 3.0)
+        await self._delay_humano(1.5, 3.0)
+
+        # Check if already logged in
+        if "indeed.com" in self.page.url and "login" not in self.page.url and "account" not in self.page.url:
+            self.logger.info("Sessão Indeed já ativa.")
+            return
+
+        google_clicked = await self._clicar_botao_google(self.page)
+        if not google_clicked:
+            self.logger.error("Botão Google não encontrado no Indeed.")
+            return
+
+        await asyncio.sleep(2)
+
+        google_page = self.page
+        if len(self.context.pages) > 1:
+            google_page = self.context.pages[-1]
+            await google_page.bring_to_front()
+
+        ok = await self._login_google(google_page)
+        if not ok:
+            self.logger.error("Login Google falhou para Indeed.")
+            return
+
+        await asyncio.sleep(4)
+        if len(self.context.pages) > 1:
+            await self.page.bring_to_front()
+
+        await self.page.wait_for_load_state("domcontentloaded", timeout=20_000)
 
         try:
-            # Step 1: email
-            await self.page.wait_for_selector('#ifl-InputFormField-3, input[name="__email"]', timeout=10_000)
-            await self._digitar_humano(
-                self.page, '#ifl-InputFormField-3, input[name="__email"]', INDEED_EMAIL
-            )
-            await self.delay_aleatorio(0.5, 1.0)
-            await self.page.click('button[type="submit"]')
-            await asyncio.sleep(2)
-
-            # Step 2: password (may be on new page)
-            try:
-                await self.page.wait_for_selector('input[type="password"]', timeout=8_000)
-                await self._digitar_humano(self.page, 'input[type="password"]', INDEED_PASSWORD)
-                await self.delay_aleatorio(0.5, 1.0)
-                await self.page.click('button[type="submit"]')
-                await self.page.wait_for_load_state("domcontentloaded", timeout=20_000)
-                await asyncio.sleep(2)
-            except PlaywrightTimeoutError:
-                self.logger.warning("Campo de senha não apareceu — possível verificação extra.")
 
         except Exception as exc:
             self.logger.error("Erro no login Indeed: %s", exc)

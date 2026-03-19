@@ -14,10 +14,6 @@ from playwright.async_api import TimeoutError as PlaywrightTimeoutError
 
 from agents.base_agent import BaseAgent
 
-GUPY_EMAIL = os.getenv("GUPY_EMAIL", "")
-GUPY_PASSWORD = os.getenv("GUPY_PASSWORD", "")
-
-
 class GupyAgent(BaseAgent):
     """Gupy candidatura automation agent."""
 
@@ -25,49 +21,50 @@ class GupyAgent(BaseAgent):
     PLATAFORMA = "gupy"
 
     async def login(self, login_url: str = "https://portal.gupy.io/login") -> None:
-        """Log in to Gupy portal."""
+        """Log in to Gupy via Google OAuth."""
         if not self.page:
             await self.iniciar_browser()
 
-        if not GUPY_EMAIL or not GUPY_PASSWORD:
-            raise ValueError("GUPY_EMAIL e GUPY_PASSWORD devem estar no .env")
-
-        self.logger.info("Fazendo login Gupy…")
+        self.logger.info("Iniciando login Gupy via Google…")
         await self.page.goto(login_url, wait_until="domcontentloaded", timeout=30_000)
-        await self.delay_aleatorio(1.5, 3.0)
+        await self._delay_humano(1.5, 3.0)
 
-        # Fill email
-        try:
-            await self.page.wait_for_selector('input[type="email"]', timeout=10_000)
-            await self._digitar_humano(self.page, 'input[type="email"]', GUPY_EMAIL)
-            await self.delay_aleatorio(0.5, 1.0)
-        except PlaywrightTimeoutError:
-            self.logger.warning("Campo de email não encontrado.")
+        # Check if already logged in
+        if "portal.gupy.io" in self.page.url and "login" not in self.page.url:
+            self.logger.info("Sessão Gupy já ativa.")
             return
 
-        # Fill password
-        try:
-            await self._digitar_humano(self.page, 'input[type="password"]', GUPY_PASSWORD)
-            await self.delay_aleatorio(0.5, 1.0)
-        except Exception:
-            self.logger.warning("Campo de senha não encontrado.")
+        # Click "Sign in with Google"
+        google_clicked = await self._clicar_botao_google(self.page)
+        if not google_clicked:
+            self.logger.error("Botão Google não encontrado no Gupy.")
             return
 
-        # Submit
-        try:
-            await self.page.click('button[type="submit"]')
-            await self.page.wait_for_load_state("domcontentloaded", timeout=20_000)
-            await asyncio.sleep(2)
-        except Exception as exc:
-            self.logger.error("Erro ao submeter login Gupy: %s", exc)
+        await asyncio.sleep(2)
+
+        # Handle popup or redirect
+        google_page = self.page
+        if len(self.context.pages) > 1:
+            google_page = self.context.pages[-1]
+            await google_page.bring_to_front()
+
+        ok = await self._login_google(google_page)
+        if not ok:
+            self.logger.error("Login Google falhou para Gupy.")
             return
+
+        await asyncio.sleep(4)
+        if len(self.context.pages) > 1:
+            await self.page.bring_to_front()
+
+        await self.page.wait_for_load_state("domcontentloaded", timeout=20_000)
 
         if await self.detect_captcha(self.page):
             self.logger.warning("CAPTCHA detectado no login Gupy.")
             return
 
         await self.save_session()
-        self.logger.info("Login Gupy concluído. URL: %s", self.page.url)
+        self.logger.info("Login Gupy via Google concluído. URL: %s", self.page.url)
 
     async def candidatar(self, vaga: Dict, curriculo_pdf: str) -> Dict:
         """Submit a Gupy job application."""

@@ -42,6 +42,11 @@ from config.settings import (
     SESSIONS_DIR,
 )
 
+# Google OAuth credentials (shared across all platforms)
+import os
+GOOGLE_EMAIL = os.getenv("GOOGLE_EMAIL", "")
+GOOGLE_PASSWORD = os.getenv("GOOGLE_PASSWORD", "")
+
 logger = logging.getLogger(__name__)
 
 # ---------------------------------------------------------------------------
@@ -517,6 +522,102 @@ class BaseAgent(ABC):
             last_exc,
         )
         raise last_exc  # type: ignore[misc]
+
+    # ------------------------------------------------------------------
+    # Google OAuth login (shared across all platforms)
+    # ------------------------------------------------------------------
+
+    async def _login_google(self, page: Page, email: str = "", password: str = "") -> bool:
+        """
+        Handle the Google OAuth flow triggered by a 'Sign in with Google' button.
+
+        Expects the page to already be on the Google accounts sign-in URL
+        (after clicking the platform's Google login button).
+
+        Returns True on success, False on failure.
+        """
+        _email = email or GOOGLE_EMAIL
+        _password = password or GOOGLE_PASSWORD
+
+        if not _email or not _password:
+            self.logger.error("GOOGLE_EMAIL / GOOGLE_PASSWORD não configurados.")
+            return False
+
+        try:
+            # Wait for Google's email field
+            await page.wait_for_selector('input[type="email"]', timeout=15000)
+            await self._digitar_humano(page, 'input[type="email"]', _email)
+            await page.keyboard.press("Enter")
+            await asyncio.sleep(2)
+
+            # Wait for password field
+            await page.wait_for_selector('input[type="password"]', timeout=15000)
+            await self._digitar_humano(page, 'input[type="password"]', _password)
+            await page.keyboard.press("Enter")
+            await asyncio.sleep(3)
+
+            # Check for 2FA / phone verification prompt
+            url_atual = page.url
+            if "challenge" in url_atual or "signin/v2/challenge" in url_atual:
+                self.logger.warning(
+                    "Google solicitou verificação adicional (2FA/telefone). "
+                    "Considere desativar a verificação em 2 etapas para esta conta."
+                )
+                return False
+
+            # Check for wrong password error
+            erro = await page.query_selector('[data-error-code], .o6cuMc, #passwordError')
+            if erro:
+                self.logger.error("Google: senha incorreta ou conta bloqueada.")
+                return False
+
+            self.logger.info("Login Google concluído para %s.", _email)
+            return True
+
+        except Exception as exc:
+            self.logger.error("Falha no login Google: %s", exc)
+            return False
+
+    async def _clicar_botao_google(self, page: Page, timeout: int = 10000) -> bool:
+        """
+        Find and click a 'Sign in with Google' button on the current page.
+
+        Tries multiple common selectors used by different platforms.
+        Returns True if the button was found and clicked.
+        """
+        selectors = [
+            # Text-based
+            "text=Entrar com Google",
+            "text=Continuar com Google",
+            "text=Sign in with Google",
+            "text=Continue with Google",
+            "text=Login com Google",
+            # Attribute-based
+            '[data-provider="google"]',
+            'a[href*="google"][href*="oauth"]',
+            'a[href*="auth/google"]',
+            'button[aria-label*="Google"]',
+            # Class-based (common patterns)
+            '.google-login',
+            '.btn-google',
+            '#google-login',
+            '[class*="google"]',
+        ]
+
+        for selector in selectors:
+            try:
+                el = await page.query_selector(selector)
+                if el:
+                    await el.scroll_into_view_if_needed()
+                    await asyncio.sleep(0.5)
+                    await el.click()
+                    self.logger.info("Botão 'Entrar com Google' clicado: %s", selector)
+                    return True
+            except Exception:
+                continue
+
+        self.logger.warning("Botão 'Entrar com Google' não encontrado na página.")
+        return False
 
     # ------------------------------------------------------------------
     # Abstract interface
